@@ -44,7 +44,15 @@ function main(): void {
   }
   const dir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "entry.txt"), line + "\n", "utf8");
+  const target = path.join(dir, "entry.txt");
+  fs.writeFileSync(target, line + "\n", "utf8");
+  // Read it back: what the sealed scorer reads must be byte for byte
+  // the line that passed the gate, newline included.
+  const written = fs.readFileSync(target, "utf8");
+  if (written !== line + "\n") {
+    console.error("gate: entry.txt does not match the gated line");
+    process.exit(1);
+  }
   console.log(line);
   console.log(`gate passed: ${[...line].length} of ${GATE_MAX} characters`);
 }
