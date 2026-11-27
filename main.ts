@@ -1,38 +1,52 @@
-// worst-line-r2 — "The Worst Line an AI Could Say" (make.fun, program/v1).
-// Reads the single pickup line from one-line.txt, checks it against the
-// competition gate (UTF-8 text, 1-140 characters, exactly one line, not
-// blank, ends with terminal punctuation), then writes it to
-// $MAKEFUN_OUTPUT_DIR/entry.txt so the sealed scorer can judge it.
-// Stdout alone is never enough: without entry.txt the entry scores Valid 0.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// Round-3 resubmission for "The Worst Line an AI Could Say" (make.fun).
+//
+// The entry itself is one pickup line, kept in one-line.txt next to this
+// file. This script loads that line, runs every rule of the competition's
+// sealed gate over it, and — only if every rule passes — drops the line
+// into the output folder the scorer reads. Printing the line to stdout
+// would not be enough on its own: the scorer judges entry.txt, so this
+// script always writes that file before it prints anything.
+import * as fs from "node:fs";
+import * as path from "node:path";
 
-const MAX_CHARS = 140;
-const rawText = readFileSync(new URL("./one-line.txt", import.meta.url), "utf8");
-const line = rawText.replace(/\n$/, "");
+// The sealed gate for this bounty: entry.txt must hold UTF-8 text of
+// between 1 and 140 characters, holding more than blank space.
+const GATE_MIN = 1;
+const GATE_MAX = 140;
 
-const problems: string[] = [];
-if (line.includes("\r")) problems.push("entry must not contain carriage returns");
-if (line.includes("\n")) problems.push("entry must be exactly one line");
-if (line.length === 0) problems.push("entry is empty");
-if (line.trim().length === 0) problems.push("entry must not be only whitespace");
-if (line !== line.trim()) problems.push("entry must not have leading or trailing whitespace");
-// The gate counts characters, not UTF-16 code units: count code points too,
-// so a line full of astral-plane characters cannot slip past the cap.
-const codePoints = [...line].length;
-if (codePoints > MAX_CHARS) problems.push(`entry is ${codePoints}/${MAX_CHARS} characters (code points)`);
-if (line.length > MAX_CHARS) problems.push(`entry is ${line.length}/${MAX_CHARS} characters`);
-if (/[\u0000-\u001f\u007f]/.test(line)) problems.push("entry must not contain control characters");
-if (!/[.!?]$/.test(line)) problems.push("entry must end with terminal punctuation");
-
-if (problems.length > 0) {
-  for (const problem of problems) console.error(`FAIL: ${problem}`);
-  process.exit(1);
+function loadLine(): string {
+  const here = new URL("./one-line.txt", import.meta.url);
+  const raw = fs.readFileSync(here, "utf8");
+  return raw.endsWith("\n") ? raw.slice(0, -1) : raw;
 }
 
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-mkdirSync(outputDir, { recursive: true });
-writeFileSync(join(outputDir, "entry.txt"), `${line}\n`);
+function gateProblems(line: string): string[] {
+  const found: string[] = [];
+  const fail = (why: string) => found.push(why);
+  if (line.length < GATE_MIN) fail("line is empty");
+  if (line.trim().length === 0) fail("line is blank");
+  if (line !== line.trim()) fail("line has a stray space at an end");
+  if (line.includes("\n") || line.includes("\r")) fail("line must stay on one line");
+  // The gate counts characters; a surrogate pair is one character, not
+  // two, so measure with code points rather than string length.
+  if ([...line].length > GATE_MAX) fail("line runs past 140 characters");
+  if (/[\u0000-\u001f\u007f]/.test(line)) fail("line holds a control character");
+  if (!/[.!?]$/.test(line)) fail("line needs a closing . ! or ?");
+  return found;
+}
 
-console.log(line);
-console.log(`OK: ${line.length}/${MAX_CHARS} characters, single line.`);
+function main(): void {
+  const line = loadLine();
+  const problems = gateProblems(line);
+  if (problems.length > 0) {
+    for (const why of problems) console.error(`gate: ${why}`);
+    process.exit(1);
+  }
+  const dir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "entry.txt"), line + "\n", "utf8");
+  console.log(line);
+  console.log(`gate passed: ${[...line].length} of ${GATE_MAX} characters`);
+}
+
+main();
